@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,13 +19,30 @@ import (
 )
 
 type fakeTrack struct {
+	mu     sync.Mutex
 	frames []state.TrackFrame
 	asked  [][3]int64
 }
 
 func (f *fakeTrack) Track(commander string, from, to int64) ([]state.TrackFrame, map[uint32]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.asked = append(f.asked, [3]int64{int64(len(commander)), from, to})
 	return f.frames, nil
+}
+
+// setFrames and the accessors below keep the fake safe when the history
+// writer calls Track from its own goroutine while the test changes the track.
+func (f *fakeTrack) setFrames(frames []state.TrackFrame) {
+	f.mu.Lock()
+	f.frames = frames
+	f.mu.Unlock()
+}
+
+func (f *fakeTrack) asks() [][3]int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([][3]int64(nil), f.asked...)
 }
 
 func meterFrames(start int64, guid uint32) []state.TrackFrame {
@@ -77,8 +95,8 @@ func TestFightDetailCarriesMeters(t *testing.T) {
 	if m.Bots[0].D[m.N-1] != 2000 || m.Bots[0].H[m.N-1] != 1000 {
 		t.Fatalf("end totals %v %v", m.Bots[0].D, m.Bots[0].H)
 	}
-	if len(trk.asked) != 1 || trk.asked[0][0] != 1 || trk.asked[0][1] != 1000-state.TrackEdgeSec || trk.asked[0][2] != 1000+20+state.TrackEdgeSec+5 {
-		t.Fatalf("the track window asked: %v", trk.asked)
+	if asks := trk.asks(); len(asks) != 1 || asks[0][0] != 1 || asks[0][1] != 1000-state.TrackEdgeSec || asks[0][2] != 1000+20+state.TrackEdgeSec+5 {
+		t.Fatalf("the track window asked: %v", asks)
 	}
 	if _, has := got["fight"]; !has {
 		t.Fatal("the fight is missing")
@@ -106,8 +124,8 @@ func TestFightDetailCarriesMeters(t *testing.T) {
 // and none when the line holds none.
 func TestFightDetailHistoryPassesStoredMeters(t *testing.T) {
 	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
-	clk := now
-	hs, err := history.Open(history.Config{Dir: t.TempDir(), Now: func() time.Time { return clk }},
+	clk := newFakeClock(now)
+	hs, err := history.Open(history.Config{Dir: t.TempDir(), Now: clk.Now},
 		func(context.Context, string, combat.Fight) int { return 0 }, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +142,7 @@ func TestFightDetailHistoryPassesStoredMeters(t *testing.T) {
 			t.Fatal("Enqueue refused")
 		}
 	}
-	clk = now.Add(7 * time.Second)
+	clk.Advance(7 * time.Second)
 	hs.Flush()
 	h := combatFightDetailHandler(combat.NewStore(nil), hs, &fakeTrack{frames: meterFrames(1000, 3)})
 	code, got := getDetail(h, combat.Key("G", 1, "with"))
@@ -145,8 +163,8 @@ func TestFightDetailHistoryPassesStoredMeters(t *testing.T) {
 // written, a trimmed (here: emptied) track changes nothing.
 func TestFightDetailKeepsTheStoredSeriesWhenTheTrackIsTrimmed(t *testing.T) {
 	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
-	clk := now
-	hs, err := history.Open(history.Config{Dir: t.TempDir(), Now: func() time.Time { return clk }},
+	clk := newFakeClock(now)
+	hs, err := history.Open(history.Config{Dir: t.TempDir(), Now: clk.Now},
 		func(context.Context, string, combat.Fight) int { return 0 }, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -174,28 +192,28 @@ func TestFightDetailKeepsTheStoredSeriesWhenTheTrackIsTrimmed(t *testing.T) {
 	if !hs.Enqueue(history.Item{Session: 1, Fight: meterFight("a"), At: now}) {
 		t.Fatal("Enqueue refused")
 	}
-	clk = now.Add(7 * time.Second)
+	clk.Advance(7 * time.Second)
 	hs.Flush()
-	trk.frames = nil // the track has been trimmed
-	asked := len(trk.asked)
+	trk.setFrames(nil) // the track has been trimmed
+	asked := len(trk.asks())
 	for i := 0; i < 2; i++ {
 		if _, got := getDetail(h, key); endOf(got) != 2000 {
 			t.Fatalf("request %d after the track was trimmed: %s", i, got["meters"])
 		}
 	}
-	if len(trk.asked) != asked {
-		t.Fatalf("a written fight's detail must not copy the track again (%d asks)", len(trk.asked)-asked)
+	if asks := trk.asks(); len(asks) != asked {
+		t.Fatalf("a written fight's detail must not copy the track again (%d asks)", len(asks)-asked)
 	}
 	// A fight written without meters (no frames then) stays without: it is not rebuilt now.
 	if !st.Add(1, meterFight("b")) {
 		t.Fatal("Add refused")
 	}
-	if !hs.Enqueue(history.Item{Session: 1, Fight: meterFight("b"), At: clk}) {
+	if !hs.Enqueue(history.Item{Session: 1, Fight: meterFight("b"), At: clk.Now()}) {
 		t.Fatal("Enqueue refused")
 	}
-	clk = clk.Add(7 * time.Second)
+	clk.Advance(7 * time.Second)
 	hs.Flush()
-	trk.frames = meterFrames(1000, 3) // frames appear later
+	trk.setFrames(meterFrames(1000, 3)) // frames appear later
 	if _, got := getDetail(h, combat.Key("G", 1, "b")); got["meters"] != nil {
 		t.Fatalf("written without meters, so answered without: %s", got["meters"])
 	}
@@ -206,9 +224,9 @@ func TestFightDetailKeepsTheStoredSeriesWhenTheTrackIsTrimmed(t *testing.T) {
 // full while a key that was never asked for no longer can.
 func TestFightDetailHistoryOnlyIsCached(t *testing.T) {
 	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
-	clk := now
+	clk := newFakeClock(now)
 	dir := t.TempDir()
-	hs, err := history.Open(history.Config{Dir: dir, Now: func() time.Time { return clk }},
+	hs, err := history.Open(history.Config{Dir: dir, Now: clk.Now},
 		func(context.Context, string, combat.Fight) int { return 0 }, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +240,7 @@ func TestFightDetailHistoryOnlyIsCached(t *testing.T) {
 			t.Fatal("Enqueue refused")
 		}
 	}
-	clk = now.Add(7 * time.Second)
+	clk.Advance(7 * time.Second)
 	hs.Flush()
 	h := combatFightDetailHandler(combat.NewStore(nil), hs, nil) // the fights are not in memory
 	keyA, keyB := combat.Key("G", 1, "a"), combat.Key("G", 1, "b")

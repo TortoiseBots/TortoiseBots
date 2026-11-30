@@ -32,8 +32,8 @@ func TestRunTotalsRouteWired(t *testing.T) {
 	newHist := func(t *testing.T, fights ...combat.Fight) *history.Store {
 		t.Helper()
 		now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
-		clk := now
-		s, err := history.Open(history.Config{Dir: t.TempDir(), Now: func() time.Time { return clk }},
+		clk := newFakeClock(now)
+		s, err := history.Open(history.Config{Dir: t.TempDir(), Now: clk.Now},
 			func(context.Context, string, combat.Fight) int { return 0 }, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -44,7 +44,7 @@ func TestRunTotalsRouteWired(t *testing.T) {
 				t.Fatal("Enqueue refused")
 			}
 		}
-		clk = now.Add(7 * time.Second)
+		clk.Advance(7 * time.Second)
 		s.Flush()
 		return s
 	}
@@ -256,8 +256,8 @@ func TestRunTotalsRouteSessionScope(t *testing.T) {
 	newHist := func(t *testing.T, items ...history.Item) *history.Store {
 		t.Helper()
 		now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
-		clk := now
-		s, err := history.Open(history.Config{Dir: t.TempDir(), Now: func() time.Time { return clk }},
+		clk := newFakeClock(now)
+		s, err := history.Open(history.Config{Dir: t.TempDir(), Now: clk.Now},
 			func(context.Context, string, combat.Fight) int { return 0 }, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -268,7 +268,7 @@ func TestRunTotalsRouteSessionScope(t *testing.T) {
 				t.Fatal("Enqueue refused")
 			}
 		}
-		clk = now.Add(7 * time.Second)
+		clk.Advance(7 * time.Second)
 		s.Flush()
 		return s
 	}

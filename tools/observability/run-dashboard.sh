@@ -78,11 +78,52 @@ resolve_tag() {
     "https://github.com/${REPO}/releases/latest" | sed 's#.*/##'
 }
 
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d' ' -f1
+  else
+    echo "neither sha256sum nor shasum is installed; cannot verify the download" >&2
+    return 1
+  fi
+}
+
 download() {
   local tag="$1"
-  local url="https://github.com/${REPO}/releases/download/${tag}/tortoise-observability-linux-amd64"
+  local name="tortoise-observability-linux-amd64"
+  local base="https://github.com/${REPO}/releases/download/${tag}"
   echo "downloading tortoise-observability ${tag} ..."
-  curl -fsSL -o "$BIN.new" "$url"
+  if ! curl -fsSL -o "$BIN.new.sha256" "${base}/tortoise-observability-sha256.txt"; then
+    rm -f "$BIN.new.sha256"
+    echo "could not download tortoise-observability-sha256.txt for ${tag}; refusing an unverified binary" >&2
+    exit 1
+  fi
+  local want
+  want="$(tr -d '\r' < "$BIN.new.sha256" | grep -E "^[0-9a-fA-F]{64}[[:space:]]+\*?${name}$" | head -n1 | cut -d' ' -f1)"
+  if ! curl -fsSL -o "$BIN.new" "${base}/${name}"; then
+    rm -f "$BIN.new" "$BIN.new.sha256"
+    echo "download failed: ${base}/${name}" >&2
+    exit 1
+  fi
+  local have
+  if ! have="$(sha256_of "$BIN.new")"; then
+    rm -f "$BIN.new" "$BIN.new.sha256"
+    exit 1
+  fi
+  have="$(echo "$have" | tr '[:upper:]' '[:lower:]')"
+  want="$(echo "$want" | tr '[:upper:]' '[:lower:]')"
+  if [[ -z "$want" ]]; then
+    rm -f "$BIN.new" "$BIN.new.sha256"
+    echo "tortoise-observability-sha256.txt for ${tag} has no entry for ${name}; deleted the download" >&2
+    exit 1
+  fi
+  if [[ "$have" != "$want" ]]; then
+    rm -f "$BIN.new" "$BIN.new.sha256"
+    echo "SHA-256 mismatch for ${name} (${tag}): got ${have}, expected ${want}; deleted the download" >&2
+    exit 1
+  fi
+  rm -f "$BIN.new.sha256"
   chmod +x "$BIN.new"
   mv "$BIN.new" "$BIN"
   echo "$tag" > "$BIN.tag"
