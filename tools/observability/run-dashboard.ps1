@@ -75,9 +75,24 @@ if ((-not (Test-Path $Bin)) -or ($HaveTag -ne $WantTag)) {
     exit 0
   } catch { }
   Write-Host "downloading tortoise-observability $WantTag ..."
-  $url = "https://github.com/${Repo}/releases/download/${WantTag}/tortoise-observability-windows-amd64.exe"
-  Invoke-WebRequest $url -OutFile "$Bin.new" -UseBasicParsing
-  Move-Item "$Bin.new" $Bin -Force
+  $name = "tortoise-observability-windows-amd64.exe"
+  $base = "https://github.com/${Repo}/releases/download/${WantTag}"
+  $newBin = "$Bin.new"
+  $shaFile = "$Bin.new.sha256"
+  try {
+    Invoke-WebRequest "${base}/tortoise-observability-sha256.txt" -OutFile $shaFile -UseBasicParsing
+    $entry = Get-Content $shaFile | Where-Object { $_ -match "^\s*[0-9a-fA-F]{64}\s+\*?$([regex]::Escape($name))\s*$" } | Select-Object -First 1
+    if (-not $entry) { throw "tortoise-observability-sha256.txt for $WantTag has no entry for $name" }
+    $expected = ($entry.Trim() -split "\s+")[0]
+    Invoke-WebRequest "${base}/${name}" -OutFile $newBin -UseBasicParsing
+    $actual = (Get-FileHash $newBin -Algorithm SHA256).Hash
+    if ($actual -ne $expected) { throw "SHA-256 mismatch for $name (got $actual, expected $expected)" }
+  } catch {
+    Remove-Item $newBin, $shaFile -Force -ErrorAction SilentlyContinue
+    throw "$($_.Exception.Message); deleted the download"
+  }
+  Remove-Item $shaFile -Force -ErrorAction SilentlyContinue
+  Move-Item $newBin $Bin -Force
   Set-Content "$Bin.tag" $WantTag -NoNewline
 } else {
   Write-Host "binary up to date ($WantTag)"

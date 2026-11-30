@@ -78,7 +78,7 @@ Then:
 1. **Restart `mangosd` once**, so it picks up the telemetry setting the script turned on. Without that you can sign in, but the dashboard stays empty.
 2. Open `http://localhost:8095` in your browser and sign in with your GM account.
 
-The program keeps running in the background. Its log is `dashboard.log` next to the script (on Windows also `dashboard.err.log`). Running the script again while the dashboard is up does nothing: stop the dashboard first if you want to update it.
+The program keeps running in the background. Its log is `dashboard.log` next to the script (on Windows also `dashboard.err.log`). Running the script again while the dashboard is up does nothing: stop the dashboard first if you want to update it. The script checks the download against the release's `tortoise-observability-sha256.txt` before it uses it: a missing or mismatching checksum deletes the download and stops the script.
 
 ### The manual way: run the program yourself
 
