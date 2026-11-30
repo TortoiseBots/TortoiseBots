@@ -28,6 +28,7 @@ For general matchmaking behavior, dungeon portal pathing, and battleground mecha
 | [`AiPlayerbot.RandomBotBgAutonomousMaxInstances`](#aiplayerbotrandombotbgautonomousmaxinstances) | `1` | Maximum concurrent bot-only battleground instances allowed per level bracket. |
 | [`AiPlayerbot.RandomBotBgQueueInterval`](#aiplayerbotrandombotbgqueueinterval) | `30000` | Milliseconds between autonomous battleground seeder queue evaluation passes. |
 | [`AiPlayerbot.RandomBotBgMaxQueuePerInterval`](#aiplayerbotrandombotbgmaxqueueperinterval) | `1` | Number of bots queued into autonomous battlegrounds per seeder check. |
+| [`AiPlayerbot.RandomBotBgSpareSlots`](#aiplayerbotrandombotbgspareslots) | `1` | Slots per side kept free of bots for real players; extra players make bots leave. |
 | [`AiPlayerbot.WsgFlagRoles`](#aiplayerbotwsgflagroles) | `0` | Opt-in: split each Warsong Gulch team into attackers, defenders and midfielders. |
 
 ## Settings
@@ -85,9 +86,9 @@ Enables automatic bot matchmaking for battleground PvP queues when players queue
 <details>
 <summary>How it works in detail</summary>
 
-Monitors PvP queues for Warsong Gulch (WSG), Arathi Basin (AB), Alterac Valley (AV), Sunnyglade Valley (SV) and the Blood Ring arena (BR); SV and BR are queued only for their own maps, and BR takes max-level bots only. When real human players queue, random bots of the matching level bracket queue on both factions toward the core's minimum player requirement plus one.
+Monitors PvP queues for Warsong Gulch (WSG), Arathi Basin (AB), Alterac Valley (AV), Sunnyglade Valley (SV) and the Blood Ring arena (BR); SV and BR are queued only for their own maps, and BR takes max-level bots only. When real human players queue, random bots of the matching level bracket queue on both factions and fill each side to the team size minus the [spare slots](#aiplayerbotrandombotbgspareslots) (39 bots a side in AV by default). A running match keeps filling after launch; when more players queue than the spare slots can take, a bot leaves that match to free a slot.
 
-This launches battleground matches within seconds even on low-population private servers. When a match concludes, bots leave rather than waiting for instance shutdown timers.
+This launches battleground matches within seconds even on low-population private servers, then fills them up. When a match concludes, bots leave rather than waiting for instance shutdown timers.
 
 Your own party bots can queue alongside you via "Join as Group" at battlemasters (supported for WSG and AB; AV needs solo queues in the core) and auto-accept match invites regardless of this toggle. Hired companions refuse battleground invites while `HireAllowPvP = 0`, and the service never queues a party that includes a hire then.
 
@@ -112,9 +113,9 @@ Allows pool bots to initiate bot-only Warsong Gulch matches when no human player
 <details>
 <summary>How it works in detail</summary>
 
-When no human players are waiting in any PvP queue, the system seeds 10v10 Warsong Gulch matches in the most populated level bracket so bots have competitive matches of their own.
+When no human players are waiting in or playing any PvP queue or match, the system seeds 10v10 Warsong Gulch matches in the most populated level bracket so bots have competitive matches of their own.
 
-Human player demand always takes precedence: the autonomous seeder halts immediately whenever a real human queues for any battleground. This feature requires `AiPlayerbot.RandomBotBgEnabled = 1` to operate.
+Human player demand always takes precedence: the autonomous seeder halts immediately whenever a real human waits in, or plays in, any battleground queue or match. This feature requires `AiPlayerbot.RandomBotBgEnabled = 1` to operate.
 
 </details>
 
@@ -152,5 +153,18 @@ Number of bots queued per interval check by the autonomous battleground seeder.
 How many bots the autonomous seeder queues per check into a forming bot-only match.
 
 Human-demand backfill always uses a fixed pace (10 bots per 5-second check, 5 per side); this knob only switches it off: setting it to `0` disables both autonomous seeding and human-demand backfill.
+
+</details>
+
+### `AiPlayerbot.RandomBotBgSpareSlots`
+Slots per side kept free of bots for real players.
+**Default:** `1` · **Values:** integer count; `0` lets bots take the whole team · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+With the default of `1`, bots fill each side to 39 in Alterac Valley and 9 in Warsong Gulch. Players fill the spare slots without pushing bots out; each player beyond the reserve makes one bot leave the running match so nobody waits behind a bot. The reserve is capped at team size minus the match minimum, so a single player can always reach the minimum and start a match on a small map such as Blood Ring.
+
+This applies to every service battleground (WSG, AB, AV, Sunnyglade Valley and Blood Ring). Setting it to `0` fills each side with bots up to the team size.
 
 </details>

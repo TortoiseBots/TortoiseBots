@@ -25,18 +25,6 @@ const char* BattlegroundName(BattleGroundTypeId type)
     }
 }
 
-void ResetBattlegroundState(PlayerbotAI* ai)
-{
-    ai->ResetStrategies();
-    ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
-    ai->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
-
-    ai::PositionMap& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
-    ai::PositionEntry objective = positions["bg objective"];
-    objective.Reset();
-    positions["bg objective"] = objective;
-}
-
 void ReleaseOwnedBot(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
@@ -45,6 +33,21 @@ void ReleaseOwnedBot(PlayerbotAI* ai)
 
     if (!TortoiseBots::BotManager::Instance().ClearBotMaster(bot->GetObjectGuid()))
         sLog.outError("TortoiseBots: failed to clear durable master for %s after battleground transition", bot->GetName());
+}
+}
+
+namespace ai
+{
+void ResetBattlegroundState(PlayerbotAI* botAi)
+{
+    botAi->ResetStrategies();
+    botAi->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
+    botAi->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
+
+    ai::PositionMap& positions = botAi->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    ai::PositionEntry objective = positions["bg objective"];
+    objective.Reset();
+    positions["bg objective"] = objective;
 }
 }
 

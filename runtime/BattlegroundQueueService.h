@@ -9,17 +9,21 @@ class Group;
 namespace TortoiseBots
 {
 
-// Default-on demand-aware WSG/AB/AV queue participation for live Headless
-// random bots. The service uses the core's copy-only queued-participant demand
-// snapshot to match human-waiting queue type/bracket and fills BOTH sides of
-// that bucket up to the core's match minimum plus a small margin (counting
-// humans and bots already waiting), on a fixed 5 s check while a human waits
-// (HumanBgDemandPolicy.h).
+// Default-on demand-aware WSG/AB/AV/SV/BR queue participation for live
+// Headless random bots. The service uses the core's copy-only
+// queued-participant snapshot to match human-waiting or human-playing queue
+// type/bracket and fills BOTH sides of that bucket up to the team size minus
+// the spare slots kept for real players (counting humans and bots already in
+// the match or waiting), on a fixed 5 s check. A running match keeps filling
+// after launch; when more humans queue than the spare slots can take, a bot
+// leaves the match (HumanBgDemandPolicy.h).
 // It joins through WorldSession::HandleBattlemasterJoinOpcode (guid 1337 bypass)
-// and leaves through HandleBattleFieldPortOpcode action=0; core owns queue,
-// invites, and port events. InBattleGround, LFT, group, master, and owned-pair
-// guards remain module policy without exposing queue internals. No blind
-// periodic queueing, second queue, thread, arena, vehicle, expansion, or DB scan.
+// and leaves through HandleBattleFieldPortOpcode action=0; a human-priority
+// eviction uses Player::LeaveBattleground because the native leave handler
+// refuses in combat. Core owns queue, invites, and port events. InBattleGround,
+// LFT, group, master, and owned-pair guards remain module policy without
+// exposing queue internals. No blind periodic queueing, second queue, thread,
+// arena, vehicle, expansion, or DB scan.
 //
 // Autonomous bot-only WSG (AiPlayerbot.RandomBotBgAutonomous, default on, set 0 to opt out):
 // when no human demand exists, top-up seeds one 10v10 WSG in the most

@@ -378,7 +378,7 @@ later in the same tick therefore cannot meet a map-reading handler off its map.
 
 | Entry | Threads | What it does now |
 | --- | --- | --- |
-| `CanPacketSend`, headless session, `SMSG_MESSAGECHAT` | any (AsyncPackets, ChannelBroadcaster, map, world) | copies the packet (chat types the AI reacts to only) into the per-bot chat FIFO, also on the world thread; the drain runs `HandleBotOutgoingPacket`, so party / whisper commands and chat state change on the world thread, in arrival order per bot, at most one tick later; over 64 per bot per tick are dropped. Not copied [#846](https://github.com/Sagiroth/TortoiseBots/issues/846), `runtime/BotChatGate.h`: any line for a bot whose `AllowActivity()` is false (activity throttling only), and any line other than party chat or a whisper for a bot that is not recording chat (the AI reads only its orders there) — published by each AI's update on change |
+| `CanPacketSend`, headless session, `SMSG_MESSAGECHAT` | any (AsyncPackets, ChannelBroadcaster, map, world) | copies the packet (chat types the AI reacts to only) into the per-bot chat FIFO, also on the world thread; the drain runs `HandleBotOutgoingPacket`, so party, raid and whisper commands and chat state change on the world thread, in arrival order per bot, at most one tick later; over 64 per bot per tick are dropped. Not copied [#846](https://github.com/Sagiroth/TortoiseBots/issues/846), `runtime/BotChatGate.h`: any line for a bot whose `AllowActivity()` is false (activity throttling only), and any line other than party chat, raid chat or a whisper for a bot that is not recording chat (the AI reads only its orders there) — published by each AI's update on change |
 | `CanPacketSend`, headless session, other handled opcodes (invites, loot, quest updates, cast results, spell failure / delay, knockback, ...) | any; the spell / knockback cases come from the bot's map thread or the world thread | world thread: `HandleBotOutgoingPacket` at once. Otherwise: the bot guid from `PlayerbotAIStorage::GetBotGuid` (pointer comparison, no `Player` dereference), a copy into the per-bot packet FIFO, `HandleBotOutgoingPacket` in the drain; over 256 per bot per tick are dropped. A map-thread packet is handled before any further map update, so the AI sees the same game state |
 | `CanPacketSend`, network master session | any | bot guids from `BotManager::GetBotGuidsForMasterAnyThread` (a master -> bot view published under a lock at the end of every `OnWorldUpdate`, at most one tick stale); world thread: `HandleMasterOutgoingPacket` at once; otherwise one shared copy queued for every bot, handed over in the drain |
 | `CanPacketReceive` / `DispatchMasterIncoming` | world, map or AsyncPackets | same view and the same world-thread-gate (`DeliverNowOrHold`, `PacketRoute::MasterIncoming`) / queue-elsewhere split, `HandleMasterIncomingPacket` |
@@ -978,11 +978,15 @@ native `WorldSession::HandleBattleFieldPortOpcode` action 0 (`CMSG_BATTLEFIELD_P
 mapId+0, fail-closed `GetBattleGroundTemplate`/`GetMapId` validation) for
 master-reclaim leave. Demand is read from the copy-only generic
 `BattleGroundMgr::GetQueuedParticipants` snapshot (merged [#438](https://github.com/tortoise-wow/tortoise-wow/pull/438)): no human
-waiting participant means no bot is queued, and a non-empty bucket selects its
-queue type/bracket and fills both sides up to the core's match minimum plus a
-small margin (clamped below the minimum, so leftovers cannot start a second
-match), counting everyone already waiting (checked every 5 s while a human waits,
-`runtime/HumanBgDemandPolicy.h`). A waiting participant counts only
+waiting in, or playing, the queue type/bracket means no bot is queued, and a
+non-empty bucket selects it and fills both sides up to the team size minus the
+spare slots kept for real players (default one, so 39 bots a side in AV),
+counting everyone already in the match or waiting. The fill keeps running after
+the match starts; when more humans queue than the spare slots can take, a
+service-owned bot leaves the running match through the generic
+`Player::LeaveBattleground` transition (the native leave handler refuses in
+combat) so the human never waits behind a bot. Checks run every 5 s
+(`runtime/HumanBgDemandPolicy.h`). A waiting or playing participant counts only
 when its session is non-headless and it is not a random bot, so neither random
 fill bots nor a human's own headless party bots create demand. The core remains
 the owner of queue state, invites, and port events; the module never mutates
