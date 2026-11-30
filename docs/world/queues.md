@@ -75,8 +75,8 @@ When you queue for LFT with owned alts or hired companions in your party:
 The battleground service fills PvP matches so players get active battlegrounds:
 
 - **Supported battlegrounds:** Warsong Gulch (WSG), Arathi Basin (AB), Alterac Valley (AV), Sunnyglade Valley (SV) and the Blood Ring arena (BR). SV and BR are queued only for their own maps; Blood Ring takes max-level bots only.
-- **Demand-driven backfill:** When human players enter a battleground queue, the service scans every 5 seconds, queueing up to 10 bots per check (5 per faction) toward match minimums. Setting [`AiPlayerbot.RandomBotBgMaxQueuePerInterval = 0`](../server/settings/queues.md#aiplayerbotrandombotbgmaxqueueperinterval) disables both interval scans and bot backfills.
-- **Match launch threshold:** The system fills each faction to the match minimum plus one. This launches matches promptly without accumulating surplus bots that could trigger a separate, unwanted bot-only match.
+- **Demand-driven backfill:** When human players enter a battleground queue, the service scans every 5 seconds, queueing up to 10 bots per check (5 per faction). Bots fill each side to the team size minus the [spare slots](../server/settings/queues.md#aiplayerbotrandombotbgspareslots) (39 a side in AV by default), and the fill keeps going after the match starts. Setting [`AiPlayerbot.RandomBotBgMaxQueuePerInterval = 0`](../server/settings/queues.md#aiplayerbotrandombotbgmaxqueueperinterval) disables both interval scans and bot backfills.
+- **Player priority:** Bots keep the spare slots free for real players; each player beyond the reserve makes a bot leave the running match so nobody waits behind a bot.
 - **Prompt exit:** When a battleground match concludes, bots leave the instance rather than waiting for the server instance shutdown timer.
 - **Enabled by default:** Controlled by [`AiPlayerbot.RandomBotBgEnabled`](../server/settings/queues.md#aiplayerbotrandombotbgenabled).
 
@@ -99,7 +99,7 @@ Bots run dedicated objective strategies inside battlegrounds:
 To keep battlegrounds lively when no human players are queued, pool bots can run self-contained matches:
 
 - **Autonomous seeding:** When queue demand from real players is zero, pool bots seed their own Warsong Gulch matches in the most populated level bracket. Only ungrouped bots seed; both factions must have enough eligible bots to field a match.
-- **Player priority:** Human queue demand takes absolute priority. Autonomous seeding pauses whenever a real player waits in any battleground queue (players already invited or inside a match don't count).
+- **Player priority:** Human queue and match demand takes absolute priority. Autonomous seeding pauses whenever a real player waits in, or is playing, any battleground queue or match.
 - **Instance concurrency:** Autonomous seeds add one bot per tick by default until a 10v10 match forms. Concurrency is capped to one full match per bracket by default via [`AiPlayerbot.RandomBotBgAutonomousMaxInstances`](../server/settings/queues.md#aiplayerbotrandombotbgautonomousmaxinstances).
 - **Settings:** Governed by [`AiPlayerbot.RandomBotBgAutonomous`](../server/settings/queues.md#aiplayerbotrandombotbgautonomous) and [`AiPlayerbot.RandomBotBgAutonomousMaxInstances`](../server/settings/queues.md#aiplayerbotrandombotbgautonomousmaxinstances). Needs [`AiPlayerbot.RandomBotBgEnabled`](../server/settings/queues.md#aiplayerbotrandombotbgenabled).
 
