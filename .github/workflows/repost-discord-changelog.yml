@@ -26,8 +26,8 @@ permissions:
 
 jobs:
   repost:
-    # Manual Discord posts: repository owner only.
-    if: github.actor == github.repository_owner
+    # Manual Discord posts: Sagiroth only.
+    if: github.actor == 'Sagiroth'
     runs-on: ubuntu-latest
     environment: release
     steps:
