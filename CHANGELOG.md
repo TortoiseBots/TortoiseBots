@@ -196,6 +196,14 @@
 - Fixed: the totem focus no longer cuts a cast already aimed at the totem it focuses.
 - taunt_after_cast now runs on AuraTactics alone (AiPlayerbot.DungeonRunCharmYield is no longer needed).
 
+## v1.34.2 (2026-11-30)
+
+- fix: Discord posts go to the new server with one webhook [#1710](https://github.com/TortoiseBots/TortoiseBots/pull/1710)
+- fix: changelog model settings come from the organisation [#1712](https://github.com/TortoiseBots/TortoiseBots/pull/1712)
+- ci: changelog from pull request titles, no AI model [#1714](https://github.com/TortoiseBots/TortoiseBots/pull/1714)
+
+---
+
 ## v1.34.1 (2026-11-30)
 
 ### Groups & Guilds
