@@ -196,6 +196,25 @@
 - Fixed: the totem focus no longer cuts a cast already aimed at the totem it focuses.
 - taunt_after_cast now runs on AuraTactics alone (AiPlayerbot.DungeonRunCharmYield is no longer needed).
 
+## v1.34.1 (2026-11-30)
+
+### Groups & Guilds
+- Releasing a claimed guild bot now frees it for good, so it won't come back claimed after a restart. [#1708](https://github.com/Sagiroth/TortoiseBots/pull/1708)
+
+### World & Economy
+- Bots now count a vendor sale only when the item really leaves their bags, so a refused sale no longer ends the trip. [#1708](https://github.com/Sagiroth/TortoiseBots/pull/1708)
+
+### Commands
+- The warning whisper command is now described as what it actually does. [#1708](https://github.com/Sagiroth/TortoiseBots/pull/1708)
+
+### Dashboard
+- Fixed a problem that could stop downloads from the dashboard. [#1708](https://github.com/Sagiroth/TortoiseBots/pull/1708)
+
+### Behind the scenes
+- Removed an unused raid-warning chat reaction and an officer-chat recording that never ran. [#1708](https://github.com/Sagiroth/TortoiseBots/pull/1708)
+
+---
+
 ## v1.34.0 (2026-11-30)
 
 ### Groups & Dungeons
