@@ -45,8 +45,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          OPENCODE_ENDPOINT: ${{ secrets.OPENCODE_ENDPOINT }}
-          OPENCODE_MODEL: ${{ secrets.OPENCODE_MODEL }}
+          OPENCODE_ENDPOINT: ${{ vars.OPENCODE_ENDPOINT }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
         run: |
           python3 tools/generate_changelog.py --prs "${{ inputs.pr_numbers }}" --out-delta /tmp/discord_notes.md
 
