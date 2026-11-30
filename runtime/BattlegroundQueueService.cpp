@@ -11,6 +11,7 @@
 #include "PlayerbotAIStorage.h"
 #include "../ai/playerbot/PlayerbotAI.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"
+#include "../ai/playerbot/strategy/actions/BattleGroundJoinAction.h"
 // pi-lens-ignore: clang:pp_file_not_found
 #include "WorldSession.h"
 // pi-lens-ignore: clang:pp_file_not_found
@@ -45,6 +46,7 @@
 #include "../host/ModuleLog.h"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -57,10 +59,23 @@ struct HumanBgDemand
     BattleGroundQueueTypeId queueType;
     BattleGroundTypeId bgType;
     BattleGroundBracketId bracket;
-    // Bots still wanted per side ([0] Alliance, [1] Horde) and bots queued
-    // per side in the current check.
+    // Bots still wanted per side ([0] Alliance, [1] Horde), bots queued per
+    // side in the current check, and bots to pull out of a running match so
+    // waiting humans can enter.
     uint32 need[2] = {0, 0};
     uint32 queuedThisCheck[2] = {0, 0};
+    uint32 evict[2] = {0, 0};
+};
+
+// One running instance that human demand can fill.
+struct DemandInstance
+{
+    uint32 maxPerTeam = 0;
+    uint32 spareSlots = 0;
+    // Humans already inside or invited but not ported in yet, and everyone
+    // (humans and bots) invited to this instance.
+    uint32 humansIn[2] = {0, 0};
+    uint32 invited[2] = {0, 0};
 };
 
 int BgSideIndex(Team team)
@@ -99,21 +114,95 @@ bool MeetsServiceTypeGate(::Player* bot, BattleGroundTypeId bgType)
     return true;
 }
 
-bool IsHumanWaitingParticipant(BattleGroundQueue::QueuedParticipantInfo const& info)
+bool IsHumanPlayer(::Player* player)
 {
-    if (!info.online || info.isInvited)
-        return false;
-
-    ::Player* player = sObjectAccessor.FindPlayer(info.guid);
     if (!player || !player->IsInWorld() || !player->GetSession())
         return false;
     if (player->GetSession()->IsHeadless())
         return false;
-    return !BotManager::Instance().IsRandomBot(info.guid);
+    return !BotManager::Instance().IsRandomBot(player->GetObjectGuid());
+}
+
+bool IsHumanParticipant(BattleGroundQueue::QueuedParticipantInfo const& info)
+{
+    if (!info.online)
+        return false;
+    return IsHumanPlayer(sObjectAccessor.FindPlayer(info.guid));
+}
+
+// Running instances of this type/bracket hold real players or have room for
+// them, so bots fill them; a running arena never accepts anyone, so Blood
+// Ring keeps using the queue-formation path only.
+std::vector<DemandInstance> GetDemandInstances(BattleGroundTypeId bgType,
+    BattleGroundBracketId bracket, BattleGround* bgTemplate,
+    std::vector<BattleGroundQueue::QueuedParticipantInfo> const& participants,
+    uint32 spareSlots, bool humansWantEntry)
+{
+    std::vector<DemandInstance> humanInstances;
+    std::vector<DemandInstance> freeInstances;
+    if (bgType == BATTLEGROUND_BR)
+        return humanInstances;
+
+    for (auto it = sBattleGroundMgr.GetBattleGroundsBegin(bgType);
+        it != sBattleGroundMgr.GetBattleGroundsEnd(bgType); ++it)
+    {
+        BattleGround* bg = it->second;
+        if (!bg || bg->GetBracketId() != bracket)
+            continue;
+        if (bg->GetStatus() != STATUS_WAIT_JOIN && bg->GetStatus() != STATUS_IN_PROGRESS)
+            continue;
+
+        DemandInstance instance;
+        instance.maxPerTeam = bg->GetMaxPlayersPerTeam()
+            ? bg->GetMaxPlayersPerTeam() : bgTemplate->GetMaxPlayersPerTeam();
+        uint32 minPerTeam = bg->GetMinPlayersPerTeam()
+            ? bg->GetMinPlayersPerTeam() : bgTemplate->GetMinPlayersPerTeam();
+        instance.spareSlots = HumanBgSpareSlots(minPerTeam, instance.maxPerTeam, spareSlots);
+        instance.invited[0] = bg->GetInvitedCount(ALLIANCE);
+        instance.invited[1] = bg->GetInvitedCount(HORDE);
+
+        for (auto const& playerPair : bg->GetPlayers())
+        {
+            Player* member = sObjectAccessor.FindPlayer(playerPair.first);
+            if (!IsHumanPlayer(member))
+                continue;
+            int side = BgSideIndex(member->GetTeam());
+            if (side >= 0)
+                ++instance.humansIn[side];
+        }
+        // A human invited to this instance counts as demand even before the
+        // port, so the top-up does not stop in the invite window.
+        for (auto const& participant : participants)
+        {
+            if (!participant.isInvited || participant.invitedInstanceId != bg->GetInstanceID())
+                continue;
+            if (participant.bgTypeId != bgType || participant.bracketId != bracket)
+                continue;
+            if (!IsHumanParticipant(participant))
+                continue;
+            if (bg->GetPlayers().find(participant.guid) != bg->GetPlayers().end())
+                continue;
+            int side = BgSideIndex(participant.team);
+            if (side >= 0)
+                ++instance.humansIn[side];
+        }
+
+        bool hasHuman = instance.humansIn[0] || instance.humansIn[1];
+        if (hasHuman)
+            humanInstances.push_back(instance);
+        else if (humansWantEntry)
+            freeInstances.push_back(instance);
+    }
+    // A match that already holds a real player is the one to fill; a bot-only
+    // match only counts when waiting humans have no human match to join.
+    return humanInstances.empty() ? freeInstances : humanInstances;
 }
 
 std::vector<HumanBgDemand> GetHumanBgDemands()
 {
+    int configuredSpare = sPlayerbotAIConfig.randomBotBgSpareSlots;
+    uint32 spareSlots = configuredSpare > 0 ? uint32(configuredSpare) : 0;
+
     std::vector<HumanBgDemand> demands;
     for (uint32 queueIndex = 1; queueIndex < MAX_BATTLEGROUND_QUEUE_TYPES; ++queueIndex)
     {
@@ -125,28 +214,14 @@ std::vector<HumanBgDemand> GetHumanBgDemands()
         BattleGround* bgTemplate = sBattleGroundMgr.GetBattleGroundTemplate(bgType);
         if (!bgTemplate)
             continue;
-        // Fill to the match minimum plus a small margin, not the team size:
-        // the core starts the match at the minimum, and bots queued past it
-        // would wait on and could start a second match with no human in it.
-        // AV honours the core's Alterac.MinPlayersInQueue gate (default 0).
-        uint32 queueFloor = bgType == BATTLEGROUND_AV
-            ? sWorld.getConfig(CONFIG_UINT32_AV_MIN_PLAYERS_IN_QUEUE) : 0;
-        uint32 sideTarget = HumanBgSideTarget(bgTemplate->GetMinPlayersPerTeam(),
-            bgTemplate->GetMaxPlayersPerTeam(), queueFloor);
 
         for (uint32 bracketIndex = 0; bracketIndex < MAX_BATTLEGROUND_BRACKETS; ++bracketIndex)
         {
             BattleGroundBracketId bracket = BattleGroundBracketId(bracketIndex);
             std::vector<BattleGroundQueue::QueuedParticipantInfo> participants =
                 sBattleGroundMgr.GetQueuedParticipants(queueType, bracket);
-            // Humans waiting decide whether the bucket has demand at all, so
-            // demand ends once the human is invited; everyone waiting
-            // (humans and bots, not yet invited) counts toward each side's
-            // fill target. Both sides are filled: the core needs
-            // MinPlayersPerTeam on each side, so a solo human's own side
-            // needs bots as much as the other one.
-            uint32 humans = 0;
             uint32 waiting[2] = {0, 0};
+            uint32 humansWaiting[2] = {0, 0};
             for (auto const& participant : participants)
             {
                 if (participant.bgTypeId != bgType || participant.bracketId != bracket)
@@ -157,20 +232,156 @@ std::vector<HumanBgDemand> GetHumanBgDemands()
                 if (side < 0)
                     continue;
                 ++waiting[side];
-                if (IsHumanWaitingParticipant(participant))
-                    ++humans;
+                if (IsHumanParticipant(participant))
+                    ++humansWaiting[side];
             }
+            bool humansWantEntry = humansWaiting[0] || humansWaiting[1];
 
-            if (!humans)
+            // Running matches with a real player (or room for a waiting one)
+            // keep getting topped up after launch; the queue-formation target
+            // only applies when there is no match to fill.
+            std::vector<DemandInstance> instances = GetDemandInstances(bgType,
+                bracket, bgTemplate, participants, spareSlots, humansWantEntry);
+            if (instances.empty() && !humansWantEntry)
                 continue;
 
             HumanBgDemand demand{queueType, bgType, bracket};
-            demand.need[0] = HumanBgSideNeed(sideTarget, waiting[0]);
-            demand.need[1] = HumanBgSideNeed(sideTarget, waiting[1]);
+            if (instances.empty())
+            {
+                uint32 queueFloor = bgType == BATTLEGROUND_AV
+                    ? sWorld.getConfig(CONFIG_UINT32_AV_MIN_PLAYERS_IN_QUEUE) : 0;
+                for (int side = 0; side < 2; ++side)
+                {
+                    uint32 desired = HumanBgFormationBots(
+                        bgTemplate->GetMinPlayersPerTeam(),
+                        bgTemplate->GetMaxPlayersPerTeam(),
+                        humansWaiting[side], spareSlots, queueFloor);
+                    uint32 waitingBots = waiting[side] > humansWaiting[side]
+                        ? waiting[side] - humansWaiting[side] : 0;
+                    demand.need[side] = HumanBgSideNeed(desired, waitingBots);
+                }
+            }
+            else
+            {
+                uint32 maxTotal = 0;
+                uint32 spareTotal = 0;
+                uint32 humansInTotal[2] = {0, 0};
+                uint32 botsInTotal[2] = {0, 0};
+                for (DemandInstance const& instance : instances)
+                {
+                    maxTotal += instance.maxPerTeam;
+                    spareTotal += instance.spareSlots;
+                    for (int side = 0; side < 2; ++side)
+                    {
+                        humansInTotal[side] += instance.humansIn[side];
+                        botsInTotal[side] += instance.invited[side] > instance.humansIn[side]
+                            ? instance.invited[side] - instance.humansIn[side] : 0;
+                    }
+                }
+                for (int side = 0; side < 2; ++side)
+                {
+                    uint32 desired = HumanBgDesiredBots(maxTotal,
+                        humansInTotal[side] + humansWaiting[side], spareTotal);
+                    uint32 waitingBots = waiting[side] > humansWaiting[side]
+                        ? waiting[side] - humansWaiting[side] : 0;
+                    demand.need[side] = HumanBgSideNeed(desired,
+                        botsInTotal[side] + waitingBots);
+                    uint32 evict = HumanBgEvictionsNeeded(botsInTotal[side], desired);
+                    if (evict > kHumanBgDemandPerSidePerCheck)
+                        evict = kHumanBgDemandPerSidePerCheck;
+                    demand.evict[side] = evict;
+                }
+            }
             demands.push_back(demand);
         }
     }
     return demands;
+}
+
+// Pull bots out of running matches when more real players are waiting than
+// the spare slots can take. The core's leave path refuses in combat, so this
+// calls the generic Player::LeaveBattleground directly, the same transition
+// the native handler performs.
+void EvictBotsForHumanDemand(HumanBgDemand const& demand)
+{
+    if (!demand.evict[0] && !demand.evict[1])
+        return;
+
+    // Preferred: matches that already hold a real player, so a waiting human
+    // joins that match instead of an unrelated bot-only one. Collect players
+    // first: leaving mutates the BG player map and can free a match.
+    std::vector<std::pair<Player*, int>> preferred;
+    std::vector<std::pair<Player*, int>> other;
+    for (auto it = sBattleGroundMgr.GetBattleGroundsBegin(demand.bgType);
+        it != sBattleGroundMgr.GetBattleGroundsEnd(demand.bgType); ++it)
+    {
+        BattleGround* bg = it->second;
+        if (!bg || bg->GetBracketId() != demand.bracket)
+            continue;
+        if (bg->GetStatus() != STATUS_WAIT_JOIN && bg->GetStatus() != STATUS_IN_PROGRESS)
+            continue;
+
+        bool hasHuman = false;
+        std::vector<std::pair<Player*, int>> bots;
+        for (auto const& playerPair : bg->GetPlayers())
+        {
+            Player* member = sObjectAccessor.FindPlayer(playerPair.first);
+            if (!member || !member->IsInWorld() || !member->GetSession())
+                continue;
+            int side = BgSideIndex(member->GetTeam());
+            if (side < 0)
+                continue;
+            if (IsHumanPlayer(member))
+            {
+                hasHuman = true;
+                continue;
+            }
+            if (!member->GetSession()->IsHeadless())
+                continue;
+            if (!BotManager::Instance().IsRandomBot(member->GetObjectGuid()))
+                continue;
+            if (!sPlayerbotAIConfig.hireAllowPvP &&
+                HireLifecycle::Instance().IsHired(member->GetObjectGuid()))
+                continue;
+            if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(member))
+                if (ai->HasActivePlayerMaster())
+                    continue;
+            bots.emplace_back(member, side);
+        }
+        std::vector<std::pair<Player*, int>>& target = hasHuman ? preferred : other;
+        target.insert(target.end(), bots.begin(), bots.end());
+    }
+
+    uint32 evicted[2] = {0, 0};
+    auto evictFrom = [&](std::vector<std::pair<Player*, int>> const& candidates)
+    {
+        for (auto const& candidate : candidates)
+        {
+            int side = candidate.second;
+            if (evicted[side] >= demand.evict[side])
+                continue;
+            Player* bot = candidate.first;
+            if (!bot->InBattleGround())
+                continue;
+            bot->LeaveBattleground();
+            if (bot->InBattleGround())
+                continue;
+            ++evicted[side];
+            if (PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(bot))
+                ai::ResetBattlegroundState(botAi);
+        }
+    };
+    evictFrom(preferred);
+    evictFrom(other);
+
+    if (evicted[0] || evicted[1])
+        TB_LOG_DEBUG("TortoiseBots: BG auto-queue evicted %u/%u %s bots for waiting human players (bracket %u)",
+            evicted[0], evicted[1],
+            demand.bgType == BATTLEGROUND_AV ? "AV" :
+            demand.bgType == BATTLEGROUND_WS ? "WSG" :
+            demand.bgType == BATTLEGROUND_AB ? "AB" :
+            demand.bgType == BATTLEGROUND_SV ? "SV" : "BG",
+            uint32(demand.bracket));
 }
 }
 
@@ -659,31 +870,34 @@ void BattlegroundQueueService::Update(uint32_t diff)
     }
 
     bool anyNeed = false;
+    bool anyEvict = false;
     for (HumanBgDemand const& demand : demands)
+    {
         if (demand.need[0] || demand.need[1])
             anyNeed = true;
-    if (!anyNeed)
+        if (demand.evict[0] || demand.evict[1])
+            anyEvict = true;
+    }
+    if (!anyNeed && !anyEvict)
         return;
 
     // In-memory live Headless/random candidate selection: no DB or world scan.
     std::vector<Player*> candidates;
-    for (Player* p : BotManager::Instance().GetAllBots())
-        if (IsEligible(p))
-            candidates.push_back(p);
-
-    if (candidates.empty())
-        return;
+    if (anyNeed)
+        for (Player* p : BotManager::Instance().GetAllBots())
+            if (IsEligible(p))
+                candidates.push_back(p);
 
     // Randomize order so the same low GUIDs are not always selected.
-    for (size_t i = candidates.size() - 1; i > 0; --i)
+    for (size_t i = candidates.size(); i > 1; --i)
     {
-        size_t j = urand(0, static_cast<uint32>(i));
-        std::swap(candidates[i], candidates[j]);
+        size_t j = urand(0, static_cast<uint32>(i - 1));
+        std::swap(candidates[i - 1], candidates[j]);
     }
 
-    // Fill both sides of every human-demand bucket up to the match minimum
-    // plus a small margin, a few bots per side per check so the sides grow
-    // together.
+    // Fill both sides of every human-demand bucket up to the team size minus
+    // the slots kept for real players, a few bots per side per check so the
+    // sides grow together.
     uint32 queued = 0;
     for (Player* bot : candidates)
     {
@@ -717,6 +931,11 @@ void BattlegroundQueueService::Update(uint32_t diff)
             }
         }
     }
+
+    // Real players beat bots: leave a running match when the spare slots are
+    // gone. The core invites the waiting human into the freed slot.
+    for (HumanBgDemand const& demand : demands)
+        EvictBotsForHumanDemand(demand);
 
     if (queued)
         TB_LOG_DEBUG("TortoiseBots: BG auto-queue check queued %u/%u for human demand (eligible %u, demand buckets %u, every %u ms)",

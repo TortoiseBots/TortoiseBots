@@ -978,11 +978,15 @@ native `WorldSession::HandleBattleFieldPortOpcode` action 0 (`CMSG_BATTLEFIELD_P
 mapId+0, fail-closed `GetBattleGroundTemplate`/`GetMapId` validation) for
 master-reclaim leave. Demand is read from the copy-only generic
 `BattleGroundMgr::GetQueuedParticipants` snapshot (merged [#438](https://github.com/tortoise-wow/tortoise-wow/pull/438)): no human
-waiting participant means no bot is queued, and a non-empty bucket selects its
-queue type/bracket and fills both sides up to the core's match minimum plus a
-small margin (clamped below the minimum, so leftovers cannot start a second
-match), counting everyone already waiting (checked every 5 s while a human waits,
-`runtime/HumanBgDemandPolicy.h`). A waiting participant counts only
+waiting in, or playing, the queue type/bracket means no bot is queued, and a
+non-empty bucket selects it and fills both sides up to the team size minus the
+spare slots kept for real players (default one, so 39 bots a side in AV),
+counting everyone already in the match or waiting. The fill keeps running after
+the match starts; when more humans queue than the spare slots can take, a
+service-owned bot leaves the running match through the generic
+`Player::LeaveBattleground` transition (the native leave handler refuses in
+combat) so the human never waits behind a bot. Checks run every 5 s
+(`runtime/HumanBgDemandPolicy.h`). A waiting or playing participant counts only
 when its session is non-headless and it is not a random bot, so neither random
 fill bots nor a human's own headless party bots create demand. The core remains
 the owner of queue state, invites, and port events; the module never mutates

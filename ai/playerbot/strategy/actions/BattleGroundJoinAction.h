@@ -4,6 +4,10 @@
 
 namespace ai
 {
+    // Clears battleground strategies and stale objective state after a match
+    // transition (normal leave or a human-priority eviction).
+    void ResetBattlegroundState(PlayerbotAI* botAi);
+
     // The core owns battleground queues and invitations. These actions only
     // interpret the normal Vanilla client status flow for a headless player.
     class BGLeaveAction : public Action

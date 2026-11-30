@@ -1216,6 +1216,8 @@ bool PlayerbotAIConfig::Initialize()
     randomBotBgEnabled = config.GetBoolDefault("AiPlayerbot.RandomBotBgEnabled", true);
     randomBotBgQueueInterval = config.GetIntDefault("AiPlayerbot.RandomBotBgQueueInterval", 30000);
     randomBotBgMaxQueuePerInterval = config.GetIntDefault("AiPlayerbot.RandomBotBgMaxQueuePerInterval", 1);
+    int spareSlots = config.GetIntDefault("AiPlayerbot.RandomBotBgSpareSlots", 1);
+    randomBotBgSpareSlots = spareSlots > 0 ? uint32(spareSlots) : 0;
     randomBotBgAutonomous = config.GetBoolDefault("AiPlayerbot.RandomBotBgAutonomous", true);
     randomBotBgAutonomousMaxInstances = config.GetIntDefault("AiPlayerbot.RandomBotBgAutonomousMaxInstances", 1);
     wsgFlagRoles = config.GetBoolDefault("AiPlayerbot.WsgFlagRoles", false);
