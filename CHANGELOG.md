@@ -196,6 +196,12 @@
 - Fixed: the totem focus no longer cuts a cast already aimed at the totem it focuses.
 - taunt_after_cast now runs on AuraTactics alone (AiPlayerbot.DungeonRunCharmYield is no longer needed).
 
+## v1.34.4 (2026-11-30)
+
+- fix: #1719 owned bots collect only their own auction mail [#1720](https://github.com/TortoiseBots/TortoiseBots/pull/1720)
+
+---
+
 ## v1.34.3 (2026-11-30)
 
 - fix: Guild tab lists your own alts in the guild, online or not [#1716](https://github.com/TortoiseBots/TortoiseBots/pull/1716)
