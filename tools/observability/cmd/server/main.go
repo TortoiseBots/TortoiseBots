@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"fmt"
-	"io"
 	"log"
 	"math"
 	"net"
@@ -135,7 +133,7 @@ func main() {
 	// by default (the only writable persistent path the deployment gives the
 	// daemon) and is rewritten once a minute.
 	activityStateFile := flag.String("activity-state-file",
-		getEnv("ACTIVITY_STATE_FILE", filepath.Join(getEnv("ICON_CACHE_DIR", filepath.Join(os.TempDir(), "tortoise_icons")), "activity-state.json")),
+		getEnv("ACTIVITY_STATE_FILE", filepath.Join(getEnv("ICON_CACHE_DIR", defaultIconCacheDir()), "activity-state.json")),
 		"Where to persist the per-bot activity counters across dashboard restarts (empty disables)")
 	// The fight history sits next to the activity state file by default (the same writable mount); an empty path turns it off.
 	// The default is filled after Parse: it depends on this run's -activity-state-file, which the flag package cannot see while
@@ -453,38 +451,13 @@ func main() {
 		})
 	}
 
-	// On-demand icon cache: serves local cached icons, or downloads once from CDN into disk cache
-	iconCacheDir := getEnv("ICON_CACHE_DIR", filepath.Join(os.TempDir(), "tortoise_icons"))
-	_ = os.MkdirAll(iconCacheDir, 0755)
+	// On-demand icon cache: serves local cached icons, or downloads once from the CDN into a private on-disk cache.
+	iconCacheDir := getEnv("ICON_CACHE_DIR", defaultIconCacheDir())
+	if err := os.MkdirAll(iconCacheDir, 0o700); err != nil {
+		log.Printf("[Icons] cache directory %s unavailable: %v (icons are re-fetched per request)", iconCacheDir, err)
+	}
 
-	mux.HandleFunc("/static/icons/", func(w http.ResponseWriter, r *http.Request) {
-		name := strings.TrimPrefix(r.URL.Path, "/static/icons/")
-		name = filepath.Base(name)
-		if name == "" || name == "." || name == "/" {
-			http.NotFound(w, r)
-			return
-		}
-		rawName := strings.TrimSuffix(name, filepath.Ext(name))
-		targetFile := filepath.Join(iconCacheDir, rawName+".jpg")
-		if _, err := os.Stat(targetFile); os.IsNotExist(err) {
-			client := &http.Client{Timeout: 8 * time.Second}
-			cdnURL := fmt.Sprintf("https://wow.zamimg.com/images/wow/icons/medium/%s.jpg", strings.ToLower(rawName))
-			resp, err := client.Get(cdnURL)
-			if err == nil && resp.StatusCode == http.StatusOK {
-				defer resp.Body.Close()
-				data, err := io.ReadAll(resp.Body)
-				if err == nil && len(data) > 0 {
-					_ = os.WriteFile(targetFile, data, 0644)
-				}
-			}
-		}
-		if _, err := os.Stat(targetFile); err == nil {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			http.ServeFile(w, r, targetFile)
-			return
-		}
-		noCache(http.FileServer(http.FS(web.FS))).ServeHTTP(w, r)
-	})
+	mux.HandleFunc("/static/icons/", iconHandler(iconCacheDir, noCache(http.FileServer(http.FS(web.FS)))))
 
 	mux.Handle("/static/", noCache(http.FileServer(http.FS(web.FS))))
 	mux.Handle("/maps/", noCache(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
