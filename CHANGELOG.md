@@ -196,6 +196,12 @@
 - Fixed: the totem focus no longer cuts a cast already aimed at the totem it focuses.
 - taunt_after_cast now runs on AuraTactics alone (AiPlayerbot.DungeonRunCharmYield is no longer needed).
 
+## v1.34.3 (2026-11-30)
+
+- fix: Guild tab lists your own alts in the guild, online or not [#1716](https://github.com/TortoiseBots/TortoiseBots/pull/1716)
+
+---
+
 ## v1.34.2 (2026-11-30)
 
 - fix: Discord posts go to the new server with one webhook [#1710](https://github.com/TortoiseBots/TortoiseBots/pull/1710)
