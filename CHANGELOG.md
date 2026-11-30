@@ -196,6 +196,26 @@
 - Fixed: the totem focus no longer cuts a cast already aimed at the totem it focuses.
 - taunt_after_cast now runs on AuraTactics alone (AiPlayerbot.DungeonRunCharmYield is no longer needed).
 
+## v1.34.0 (2026-11-30)
+
+### Groups & Dungeons
+- Tank bots now go after loose enemies that no tank is holding, even while fighting their own target. [#1707](https://github.com/Sagiroth/TortoiseBots/pull/1707)
+- Among loose enemies, tanks grab the one on the healer first, then the closest one. [#1707](https://github.com/Sagiroth/TortoiseBots/pull/1707)
+- A tank still finishes off a half-dead enemy it already has before switching to a loose one. [#1707](https://github.com/Sagiroth/TortoiseBots/pull/1707)
+- Every tank class does this the same way, so your healer gets help from all of them. [#1707](https://github.com/Sagiroth/TortoiseBots/pull/1707)
+
+### Battlegrounds
+- Battlegrounds now fill up fully with bots instead of starting short-handed. [#1705](https://github.com/Sagiroth/TortoiseBots/pull/1705)
+
+### Commands
+- Bots now obey orders typed in raid chat and raid leader chat, not just party chat and whispers. [#1705](https://github.com/Sagiroth/TortoiseBots/pull/1705)
+- Only the master or a group member can still give orders, and owner-only commands stay restricted. [#1705](https://github.com/Sagiroth/TortoiseBots/pull/1705)
+
+### Behind the scenes
+- Loading bot plans no longer floods your chat with message spam. [#1705](https://github.com/Sagiroth/TortoiseBots/pull/1705)
+
+---
+
 ## v1.33.1 (2026-11-28)
 
 ### Guilds & Bots
